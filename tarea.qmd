@@ -1,0 +1,141 @@
+---
+title: "Tutorial: Creación y Simulación de una Base de Datos Sintética para Ensayo Clínico Aleatorizado (ECA) en R"
+
+author: "Trilcle Zamudio"
+format:
+  html:
+    toc: true       
+    toc-depth: 3   
+    toc-location: left  
+editor: visual
+---
+
+Este tutorial de análisis estadístico en R, se centra en la **simulación de un Ensayo Clínico Aleatorizado (ECA)** con N=1000 individuos, evaluando la eficacia de una dieta para bajar de peso.
+
+-   El **ECA** es el diseño de referencia para valorar la efectividad de una intervención.
+
+-   La **aleatorización** es la principal estrategia para el control del sesgo de confusión.
+
+-   El tamaño muestral (N=1000) está definido para fines de práctica
+
+## Paso 1: Cargar Librerías
+
+```{r}
+# Instalación de paquetes (SOLO SI ESQUE NO LOS TIENES DESCARGADOS)
+# install.packages("tidyverse")
+#install.packages("janitor")
+# install.packages("openxlsx")
+
+library(tidyverse)
+library(janitor)
+library(openxlsx)
+```
+
+`tidyverse` para manipular y graficar; `janitor` para nombres limpios.
+
+## Paso 2: Definir Parámetros y Semilla
+
+```{r}
+N <- 1000      # Tamaño de muestra
+set.seed(123)  # Para reproducibilidad
+```
+
+Se establece N=1000, que es el tamaño muestral del ECA. El cálculo del tamaño de muestra . La función `set.seed()` garantiza que las secuencias de números aleatorios generadas para simular la población y la asignación sean las mismas cada vez que se ejecute el script, asegurando la reproducibilidad \[CH\].
+
+## Paso 3: Crear ID y Variables Basales (Confusores)
+
+```{r}
+df <- tibble(
+  id = 1:N,  # Identificador único
+
+  # Género (0=Femenino, 1=Masculino)
+  genero = sample(c(0, 1), size = N, replace = TRUE, prob = c(0.5, 0.5)),
+
+  # Edad (18 a 60 años)
+  edad_raw = rnorm(N, mean = 38, sd = 10),
+  edad = pmin(pmax(edad_raw, 18), 60),
+
+  # Nivel Socioeconómico (0=A a 4=E)
+  nse = sample(0:4, size = N, replace = TRUE, prob = c(0.05, 0.15, 0.40, 0.25, 0.15)),
+
+  # Frecuencia Cardíaca (70 a 150)
+  fc_raw = rnorm(N, mean = 95, sd = 20),
+  fc_fase2 = pmin(pmax(fc_raw, 70), 150)
+)
+```
+
+-   `genero`: variable dicotómica (0=femenino, 1=masculino).
+
+-   `edad`: variable continua truncada entre 18 y 60 años.
+
+-   `nse`: nivel socioeconómico, variable ordinal de 0 a 4.
+
+-   `fc_fase2`: frecuencia cardíaca en fase 2, continua y limitada entre 70 y 150.
+
+Estas variables nos ayudan a identificar factores que podrían influir en los resultados, permitiendo controlarlos en el análisis.
+
+## Paso 4: Aleatorización
+
+```{r}
+# Aleatorización 1:1
+df <- df %>%
+  mutate(
+    exposicion = sample(c(0, 1), size = N, replace = TRUE)
+  )
+```
+
+-   `sample(c(0, 1), size = N, replace = TRUE)` genera una secuencia aleatoria de ceros y unos para cada participante.
+
+-   0 puede representar el grupo control y `1` el grupo intervención.}
+
+-   `replace = TRUE` asegura que cada selección es independiente.
+
+-   Como resultado, aproximadamente la mitad de los participantes estará en el grupo control y la otra mitad en el grupo intervención (proporción 1:1).
+
+## Paso 5: Simulación del Desenlace
+
+```{r}
+# Definimos parámetros de simulación
+media_perdida_control <- -2
+efecto_dieta <- -3
+desviacion_estandar_ruido <- 5
+
+df <- df %>%
+  mutate(
+    # Influencia de confusores
+    influencia_confusores = (0.10 * (edad - 40)) - (0.05 * (fc_fase2 - 95)),
+
+    # Modelo causal: control + efecto intervención + confusores + ruido
+    peso_perdida_raw = media_perdida_control + 
+                       (efecto_dieta * exposicion) + 
+                       influencia_confusores + 
+                       rnorm(N, mean = 0, sd = desviacion_estandar_ruido),
+
+    # Truncamiento del desenlace
+    peso_perdida = pmin(pmax(peso_perdida_raw, -20), 20)
+  )
+
+```
+
+**`peso_perdida`** es la variable dependiente o desenlace de interés. Este paso simula que el resultado final es una función de la intervención (`exposicion`) asignada aleatoriamente y de los confusores basales. El ECA está diseñado para valorar si la intervención es efectiva. El valor se trunca para ajustarse al rango especificado de **-20 kg a +20 kg**.
+
+## Paso 6: Construir la Base Final
+
+```{r}
+# Crear base final
+datos_eca <- df %>%
+  select(id, edad, genero, nse, fc_fase2, exposicion, peso_perdida) %>%
+  clean_names()
+
+# Ver estructura
+glimpse(datos_eca)
+
+```
+
+En este paso se consolida toda la información simulada en un **solo data frame**: ID de participantes, confusores (`edad`, `genero`, `nse`, `fc_fase2`), asignación de la intervención (`exposicion`) y el desenlace (`peso_perdida`). Esto crea una **tabla final limpia y lista para análisis**.
+
+## Paso 7: Visualización de la tabla
+
+```{r}
+View(datos_eca)
+```
